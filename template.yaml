@@ -1,0 +1,182 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  FixForward - AI-Powered Infrastructure Issue Detection and Management.
+  Serverless backend using API Gateway, AWS Lambda, Amazon S3, Amazon DynamoDB, and Google Gemini API.
+
+Parameters:
+  GeminiApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Google Gemini API key for multimodal infrastructure image analysis
+  GeminiModel:
+    Type: String
+    Default: gemini-3.1-flash-lite-preview
+    Description: Gemini model identifier
+
+Globals:
+  Function:
+    Timeout: 30
+    MemorySize: 512
+    Runtime: python3.10
+    Environment:
+      Variables:
+        FIXFORWARD_STORAGE_MODE: aws
+        FIXFORWARD_S3_BUCKET: !Ref IssueImagesBucket
+        FIXFORWARD_DYNAMODB_TABLE: !Ref IssuesTable
+        GEMINI_API_KEY: !Ref GeminiApiKey
+        GEMINI_MODEL: !Ref GeminiModel
+
+Resources:
+  IssueImagesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - "*"
+            AllowedMethods:
+              - GET
+              - PUT
+            AllowedOrigins:
+              - "*"
+            MaxAge: 3600
+
+  IssuesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: issue_id
+          AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: assigned_department
+          AttributeType: S
+        - AttributeName: priority_score
+          AttributeType: N
+      KeySchema:
+        - AttributeName: issue_id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: status-priority-index
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: priority_score
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: department-priority-index
+          KeySchema:
+            - AttributeName: assigned_department
+              KeyType: HASH
+            - AttributeName: priority_score
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+
+  FixForwardApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+          - X-Api-Key
+          - X-Admin-Passcode
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+
+  FixForwardFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: fixforward.api.lambda_handler.lambda_handler
+      Policies:
+        - S3CrudPolicy:
+            BucketName: !Ref IssueImagesBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref IssuesTable
+      Events:
+        Health:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FixForwardApi
+            Path: /health
+            Method: GET
+        AuthLogin:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FixForwardApi
+            Path: /auth/login
+            Method: POST
+        Analytics:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FixForwardApi
+            Path: /analytics
+            Method: GET
+        UploadUrl:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FixForwardApi
+            Path: /issues/upload-url
+            Method: POST
+        CreateIssue:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FixForwardApi
+            Path: /issues
+            Method: POST
+        ListIssues:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FixForwardApi
+            Path: /issues
+            Method: GET
+        GetIssue:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FixForwardApi
+            Path: /issues/{issue_id}
+            Method: GET
+        UpdateIssue:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FixForwardApi
+            Path: /issues/{issue_id}
+            Method: PATCH
+        MergeIssue:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FixForwardApi
+            Path: /issues/{issue_id}/merge
+            Method: POST
+
+Outputs:
+  ApiEndpoint:
+    Description: API Gateway HTTP endpoint URL
+    Value: !Sub "https://${FixForwardApi}.execute-api.${AWS::Region}.amazonaws.com"
+  ImagesBucketName:
+    Description: Amazon S3 bucket storing issue photographs
+    Value: !Ref IssueImagesBucket
+  DynamoTableName:
+    Description: Amazon DynamoDB table storing issue metadata
+    Value: !Ref IssuesTable
+

@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Environment & secrets
+.env
+.env.local
+
+# Local demo storage
+data/local_store/
+*.db
+
+# AWS SAM
+.aws-sam/
+samconfig.toml
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
